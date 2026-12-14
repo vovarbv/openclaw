@@ -115,10 +115,11 @@ export async function runEmbeddedAgentViaCliBackendIfEligible(
       ? await resolveCliExecutionAuthProfileId({
           cliExecutionProvider: eligibility.provider,
           authProfileProvider: params.provider ?? eligibility.provider,
+          modelId: params.model,
           config,
           agentDir,
           selected: { authProfileId: params.authProfileId },
-          ...(nativeFork ? { sessionBinding: nativeFork.binding } : {}),
+          ...(nativeFork ? { sessionBinding: nativeFork.binding, retainSessionAccount: true } : {}),
         })
       : params.authProfileId;
   const admittedRunContext = await resolvePreparedRunAdmission({

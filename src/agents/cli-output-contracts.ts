@@ -12,6 +12,7 @@ import type {
   MessagingToolSourceReplyPayload,
 } from "./embedded-agent-messaging.types.js";
 import type { ToolSummaryTrace } from "./embedded-agent-runner/types.js";
+import type { CliSubscriptionLimit } from "./failover/error.js";
 import type { McpConnectAction } from "./mcp-connect-action.js";
 
 export type CliUsage = CliBackendJsonlUsage;
@@ -65,6 +66,10 @@ export type CliOutput = {
     compactionTokensAfter?: number;
   };
   errorText?: string;
+  /** HTTP status the backend reported for the failed provider request. */
+  errorStatus?: number;
+  /** Account-wide subscription window the backend reported as exhausted. */
+  subscriptionLimit?: CliSubscriptionLimit;
   terminalFailure?: CliTerminalFailure;
   terminalInterruption?: CliTerminalInterruption;
   diagnostics?: {

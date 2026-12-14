@@ -129,6 +129,7 @@ export async function compactNativeCliSession(params: {
         forwardedAuthProfileId = await resolveCliExecutionAuthProfileId({
           cliExecutionProvider: runtime,
           authProfileProvider: params.compactParams.provider ?? DEFAULT_PROVIDER,
+          modelId: params.compactParams.model,
           config,
           agentDir,
           selected: {

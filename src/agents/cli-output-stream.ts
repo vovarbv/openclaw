@@ -38,6 +38,7 @@ import {
   pickCliSessionId,
   preferGeminiCliStreamJsonError,
   readClaudeAttributedSubagentProgressId,
+  readClaudeRejectedRateLimit,
   preferStreamedClaudeTextOverResult,
   readGeminiCliStreamJsonError,
   supportsCliJsonlToolEvents,
@@ -51,6 +52,7 @@ import {
 } from "./cli-output-stream-limits.js";
 import { resolveCliStreamOutput } from "./cli-output-stream-output.js";
 import { createCliUsageObserver } from "./cli-output-usage.js";
+import type { CliSubscriptionLimit } from "./failover/error.js";
 const CLAUDE_SYNTHETIC_NO_RESPONSE_ERROR = "Claude CLI returned a synthetic no-response result.";
 
 export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOptions) {
@@ -95,6 +97,7 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
   let sawGeminiStructuredOutput = false;
   let sawTerminalResult = false;
   let sawClaudeSyntheticNoResponse = false;
+  let claudeRejectedRateLimit: CliSubscriptionLimit | undefined;
   const toolTracker = createToolUseTracker();
   const reportToolEvents = Boolean(params.onToolUseStart || params.onToolResult);
   const trackTools = claudeStreamJson || reportToolEvents || Boolean(params.onToolInputDelta);
@@ -337,6 +340,21 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
     }
     let nativeSource: string | false = false;
     observeSessionId(parsed);
+    if (claudeStreamJson && parsed.type === "rate_limit_event") {
+      // Events for other windows must not erase a rejection. An account window outranks a
+      // model window, and within a scope the latest reset wins.
+      const rejected = readClaudeRejectedRateLimit(parsed);
+      const current = claudeRejectedRateLimit;
+      if (
+        rejected &&
+        (!current ||
+          (rejected.scope === current.scope
+            ? rejected.resetsAtMs > current.resetsAtMs
+            : rejected.scope === "account"))
+      ) {
+        claudeRejectedRateLimit = rejected;
+      }
+    }
     ({ usage, diagnosticUsage } = observeUsage(parsed, usage));
     const assistant =
       parsed.type === "assistant" && isRecord(parsed.message) && !isClaudeSubagentRecord(parsed)
@@ -413,7 +431,11 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
       pendingNativeText &&= "";
       const stoppedTurn = result.terminalFailure?.reason === "turn_stopped";
       if (result.errorText && !stoppedTurn) {
-        output = result;
+        // The rejection event names the window and its reset; the failed result only says 429.
+        output =
+          result.errorStatus === 429 && claudeRejectedRateLimit
+            ? { ...result, subscriptionLimit: claudeRejectedRateLimit }
+            : result;
         return;
       }
       if (claudeStreamJson && result.text) {

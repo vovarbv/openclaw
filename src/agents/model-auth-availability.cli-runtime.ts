@@ -137,6 +137,7 @@ export function createCliRuntimeModelAuthEvaluator(
       const profile = selectCliExecutionAuthProfile({
         cliExecutionProvider: runtimeProvider,
         authProfileProvider: provider,
+        modelId: ref.modelId,
         config: params.cfg,
         store: params.authStore,
         readinessMode: "read-only",

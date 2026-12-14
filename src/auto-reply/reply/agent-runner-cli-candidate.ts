@@ -231,6 +231,7 @@ export async function runCliFallbackCandidate(
           ? await resolveCliExecutionAuthProfileId({
               cliExecutionProvider: params.cliExecutionProvider,
               authProfileProvider: params.provider,
+              modelId: params.model,
               config: params.runtimeConfig,
               agentDir: params.candidateRun.agentDir,
               selected: sessionPinned

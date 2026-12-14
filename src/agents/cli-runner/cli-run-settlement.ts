@@ -11,6 +11,7 @@ import {
 import {
   externalCliDiscoveryForProviderAuth,
   loadAuthProfileStoreForRuntimeAsync,
+  markAuthProfileBlockedUntil,
   markAuthProfileFailure,
   markAuthProfileSuccess,
   type AuthProfileStore,
@@ -156,7 +157,22 @@ async function settleCliAuthProfile(params: {
           ? error.cliTimeout?.observedActivity
           : undefined,
     });
-    if (reason) {
+    const subscriptionLimit =
+      reason === "rate_limit" && isFailoverError(error) ? error.cliSubscriptionLimit : undefined;
+    const now = Date.now();
+    // A reset already in the past (stale event, clock skew) cannot block; keep the ordinary backoff.
+    if (subscriptionLimit?.scope === "account" && subscriptionLimit.resetsAtMs > now) {
+      // The CLI named the exhausted account window and its reset. Without a block the
+      // session would return to this account on the next turn and fail again.
+      await markAuthProfileBlockedUntil({
+        store: params.store,
+        profileId: params.profileId,
+        blockedUntil: subscriptionLimit.resetsAtMs,
+        source: "claude_rate_limits",
+        agentDir: params.agentDir,
+        runId: params.terminal.runId,
+      });
+    } else if (reason) {
       await markAuthProfileFailure({
         store: params.store,
         profileId: params.profileId,
@@ -166,6 +182,10 @@ async function settleCliAuthProfile(params: {
         runId: params.terminal.runId,
         modelId: params.terminal.modelId,
         ...readErrorRetrySignal(formatErrorMessage(error), error),
+        // A model window's reset is the provider timing the prose does not carry.
+        ...(subscriptionLimit?.scope === "model" && subscriptionLimit.resetsAtMs > now
+          ? { retryAfterMs: subscriptionLimit.resetsAtMs - now }
+          : {}),
       });
     }
   } catch (error) {

@@ -630,6 +630,12 @@ rows does not grant permission to seed another native session with older history
 Fresh-session seeding, saved notes, and interrupted-input recovery retain the
 [history account boundary](#history-account-boundaries). Tool restrictions are unchanged.
 
+### Account changes after a limit
+
+An automatically selected saved CLI account keeps its session affinity while it is usable. If that account is in cooldown for the requested model, disabled, or blocked, the next turn selects an available compatible account from the configured auth order. An explicit user profile pin never rotates this way. If no eligible replacement exists, the session's account stays selected rather than falling back to an ambient CLI login or API-key billing. An account change keeps the OpenClaw chat but starts a fresh native session under the history boundary below. The turn that hit the limit is not retried automatically.
+
+When Claude CLI rejects an account-wide window (`five_hour` or `seven_day`) in a `rate_limit_event`, OpenClaw blocks that profile until the reported reset. Model-scoped windows such as `seven_day_opus` keep the ordinary rate-limit backoff.
+
 ### History account boundaries
 
 Native session compatibility and permission to replay saved OpenClaw history are separate. Clearing or replacing a native binding does not change which account a session's history belongs to.

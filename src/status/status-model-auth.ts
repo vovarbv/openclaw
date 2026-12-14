@@ -47,6 +47,7 @@ async function resolveClaudeCliStatusAuth(
       agentDir: params.agentDir,
       cliExecutionProvider: "claude-cli",
       authProfileProvider: provider,
+      modelId,
       readinessMode: "read-only",
       metadataSnapshot: params.owner?.metadataSnapshot,
       sessionBinding: getCliSessionBinding(params.sessionEntry, "claude-cli"),

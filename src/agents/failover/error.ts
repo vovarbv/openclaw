@@ -39,6 +39,13 @@ export type CliTimeoutContext = {
   compactionActive?: boolean;
 };
 
+/** A subscription window the CLI reported as exhausted, with its reset. */
+export type CliSubscriptionLimit = {
+  resetsAtMs: number;
+  /** Account windows block every model; model windows (e.g. seven_day_opus) cool one model. */
+  scope: "account" | "model";
+};
+
 export type FallbackAttemptRecord = {
   provider: string;
   model: string;
@@ -70,6 +77,7 @@ export class FailoverError extends Error {
   readonly lane?: string;
   readonly suspend?: boolean;
   readonly cliTimeout?: CliTimeoutContext;
+  readonly cliSubscriptionLimit?: CliSubscriptionLimit;
   readonly timeout?: Pick<AgentRunTerminalOutcome, "timeoutPhase" | "providerStarted">;
   readonly attempts?: readonly FallbackAttemptRecord[];
   readonly requested?: { provider: string; model: string };
@@ -100,6 +108,7 @@ export class FailoverError extends Error {
     this.lane = params.lane;
     this.suspend = params.suspend;
     this.cliTimeout = params.cliTimeout;
+    this.cliSubscriptionLimit = params.cliSubscriptionLimit;
     this.timeout = params.timeout;
     this.attempts = params.attempts;
     this.requested = params.requested;

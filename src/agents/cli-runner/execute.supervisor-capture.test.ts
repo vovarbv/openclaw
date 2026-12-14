@@ -1733,3 +1733,100 @@ it("revokes MCP capture at the supervisor deadline before native exit", async ()
     vi.useRealTimers();
   }
 });
+
+it.each([
+  { rateLimitType: "seven_day", accountWide: true },
+  { rateLimitType: "seven_day_opus", accountWide: false },
+])(
+  "scopes a Claude $rateLimitType rejection to the account only when the window is account-wide",
+  async ({ rateLimitType, accountWide }) => {
+    // Shape recorded from Claude Code stream-json on an exhausted weekly window; it exits 1.
+    const resetsAt = 1_797_264_000;
+    const limitText = "You've hit your weekly limit · resets 5pm (Europe/Warsaw)";
+    mockOutput(
+      [
+        jsonl({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", resetsAt, rateLimitType },
+        }),
+        // A later event for another window must not erase the rejection.
+        jsonl({
+          type: "rate_limit_event",
+          rate_limit_info: {
+            status: "allowed",
+            resetsAt: resetsAt + 3600,
+            rateLimitType: "seven_day_sonnet",
+          },
+        }),
+        jsonl({
+          type: "assistant",
+          error: "rate_limit",
+          message: {
+            id: "synthetic-limit",
+            model: "<synthetic>",
+            role: "assistant",
+            stop_reason: "stop_sequence",
+            content: [{ type: "text", text: limitText }],
+          },
+        }),
+        jsonl({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          api_error_status: 429,
+          terminal_reason: "api_error",
+          result: limitText,
+          session_id: "session-limit",
+        }),
+      ],
+      { exitCode: 1 },
+    );
+    const error = await executePreparedCliRun(
+      buildPreparedCliRunContext({ output: "jsonl", provider: "claude-cli" }),
+    ).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ name: "FailoverError", reason: "rate_limit" });
+    expect((error as { cliSubscriptionLimit?: unknown }).cliSubscriptionLimit).toEqual({
+      resetsAtMs: resetsAt * 1000,
+      scope: accountWide ? "account" : "model",
+    });
+  },
+);
+
+it("blocks a Claude account until the latest of several rejected windows resets", async () => {
+  const weeklyReset = 1_797_264_000;
+  const limitText = "You've hit your weekly limit · resets 5pm (Europe/Warsaw)";
+  mockOutput(
+    [
+      jsonl({
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", resetsAt: weeklyReset, rateLimitType: "seven_day" },
+      }),
+      // A shorter window rejected later must not shorten the account block.
+      jsonl({
+        type: "rate_limit_event",
+        rate_limit_info: {
+          status: "rejected",
+          resetsAt: weeklyReset - 86_400,
+          rateLimitType: "five_hour",
+        },
+      }),
+      jsonl({
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        api_error_status: 429,
+        terminal_reason: "api_error",
+        result: limitText,
+        session_id: "session-limit",
+      }),
+    ],
+    { exitCode: 1 },
+  );
+  const error = await executePreparedCliRun(
+    buildPreparedCliRunContext({ output: "jsonl", provider: "claude-cli" }),
+  ).catch((caught: unknown) => caught);
+  expect((error as { cliSubscriptionLimit?: unknown }).cliSubscriptionLimit).toEqual({
+    resetsAtMs: weeklyReset * 1000,
+    scope: "account",
+  });
+});

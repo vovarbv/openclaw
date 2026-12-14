@@ -1,4 +1,5 @@
 import { extractBalancedJsonFragments, safeParseJsonRecord } from "@openclaw/normalization-core";
+import { resolveExpiresAtMsFromEpochSeconds } from "@openclaw/normalization-core/number-coercion";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
@@ -10,6 +11,7 @@ import type {
   CliToolUseStartDelta,
   CliUsage,
 } from "./cli-output-contracts.js";
+import type { CliSubscriptionLimit } from "./failover/error.js";
 import { normalizeUsage, type UsageLike } from "./usage.js";
 
 export function isClaudeCliProvider(providerId: string): boolean {
@@ -308,6 +310,35 @@ function readClaudeTerminalFailure(
   return { reason: "max_turns" };
 }
 
+// Only these Claude windows cover every model on the account. Model windows
+// (e.g. seven_day_opus) cool the requested model only, so a long model deadline
+// never widens into a profile-wide block.
+const CLAUDE_ACCOUNT_RATE_LIMIT_TYPES = new Set(["five_hour", "seven_day"]);
+
+/** Reads the window a Claude `rate_limit_event` rejected, if any. */
+export function readClaudeRejectedRateLimit(
+  parsed: Record<string, unknown>,
+): CliSubscriptionLimit | undefined {
+  const info = parsed.rate_limit_info;
+  if (!isRecord(info) || info.status !== "rejected" || typeof info.rateLimitType !== "string") {
+    return undefined;
+  }
+  const resetsAtMs = resolveExpiresAtMsFromEpochSeconds(info.resetsAt);
+  return resetsAtMs === undefined
+    ? undefined
+    : {
+        resetsAtMs,
+        scope: CLAUDE_ACCOUNT_RATE_LIMIT_TYPES.has(info.rateLimitType) ? "account" : "model",
+      };
+}
+
+function readClaudeApiErrorStatus(parsed: Record<string, unknown>): number | undefined {
+  const status = parsed.api_error_status;
+  return typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
+    ? status
+    : undefined;
+}
+
 function readClaudeResultErrorsText(parsed: Record<string, unknown>): string | undefined {
   if (!Array.isArray(parsed.errors)) {
     return undefined;
@@ -541,6 +572,10 @@ export function parseClaudeCliJsonlResult(params: {
     ? readClaudeTerminalFailure(params.parsed)
     : undefined;
   const errorText = resolveCliTerminalErrorText(params.parsed, terminalFailure);
+  const errorStatus =
+    errorText && isClaudeStreamJsonDialect(params)
+      ? readClaudeApiErrorStatus(params.parsed)
+      : undefined;
   let text = "";
   if (!errorText) {
     if (typeof params.parsed.result !== "string") {
@@ -575,7 +610,13 @@ export function parseClaudeCliJsonlResult(params: {
           },
         }
       : {}),
-    ...(errorText ? { errorText, ...(terminalFailure ? { terminalFailure } : {}) } : {}),
+    ...(errorText
+      ? {
+          errorText,
+          ...(terminalFailure ? { terminalFailure } : {}),
+          ...(errorStatus === undefined ? {} : { errorStatus }),
+        }
+      : {}),
   };
 }
 

@@ -141,11 +141,14 @@ export async function executeCliProcess(params: {
       sessionId: outputErrorContext.sessionId,
     });
     const terminalFailure = output.terminalFailure?.reason;
+    // A rejected subscription window confirmed by a 429 is a rate limit whatever the prose says.
     const reason = terminalFailure
       ? terminalFailure === "synthetic_no_response"
         ? "format"
         : "unknown"
-      : (classifyFailoverReason(message, { provider: outputErrorContext.provider }) ?? "unknown");
+      : output.subscriptionLimit
+        ? "rate_limit"
+        : (classifyFailoverReason(message, { provider: outputErrorContext.provider }) ?? "unknown");
     const code = terminalFailure
       ? `cli_${terminalFailure}`
       : reason === "context_overflow"
@@ -160,6 +163,9 @@ export async function executeCliProcess(params: {
       status: resolveFailoverStatus(reason),
       code,
       rawError: output.errorText,
+      ...(reason === "rate_limit" && output.subscriptionLimit
+        ? { cliSubscriptionLimit: output.subscriptionLimit }
+        : {}),
     });
   };
   const hasJsonlOutput = params.outputMode === "jsonl";
@@ -602,7 +608,10 @@ export async function executeCliProcess(params: {
   const parsedStructuredOutput =
     streamedJsonlOutput ??
     (params.outputMode === "json" && stdoutCapture.truncatedBytes === 0 ? parseOutput() : null);
-  if (parsedStructuredOutput?.terminalFailure) {
+  // A completed terminal record is authoritative even when the CLI exits non-zero. So is a
+  // subscription limit the stream named: Claude exits 1 on it, and the exit-code path would
+  // drop the reset that lets settlement block the exhausted account.
+  if (parsedStructuredOutput?.terminalFailure || parsedStructuredOutput?.subscriptionLimit) {
     const terminalError = createOutputFailoverError(parsedStructuredOutput);
     if (terminalError) {
       throw terminalError;

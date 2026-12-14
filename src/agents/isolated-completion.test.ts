@@ -649,6 +649,7 @@ describe("runIsolatedCompletion", () => {
       expect(mocks.resolveCliExecutionAuthProfileId).toHaveBeenCalledWith({
         cliExecutionProvider: "claude-cli",
         authProfileProvider: "anthropic",
+        modelId: "claude-test",
         config: expect.any(Object),
         agentDir: "/tmp/agent",
         selected: { authProfileId: requestedProfile },

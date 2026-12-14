@@ -262,6 +262,52 @@ describe("markAuthProfileBlockedUntil", () => {
     expect(models.map((id) => isProfileInCooldown(store, codexId, now, id))).toEqual(checks);
   });
 
+  it("keeps a model cooldown that outlasts a shorter profile-wide block", async () => {
+    const now = Date.parse("2026-12-14T08:00:00.000Z");
+    const opus = "claude-opus-5-5";
+    const sonnet = "claude-sonnet-5";
+    const store = makeStore({
+      [anthropicId]: {
+        cooldownUntil: now + 3 * 86_400_000,
+        cooldownReason: "rate_limit",
+        cooldownModel: opus,
+      },
+    });
+    mockLockedUpdateForStore(store);
+    await atTime(now, () =>
+      markAuthProfileBlockedUntil({
+        store,
+        profileId: anthropicId,
+        blockedUntil: now + 5 * 3_600_000,
+        source: "claude_rate_limits",
+      }),
+    );
+    const afterBlock = now + 6 * 3_600_000;
+    expect(isProfileInCooldown(store, anthropicId, afterBlock, sonnet)).toBe(false);
+    expect(isProfileInCooldown(store, anthropicId, afterBlock, opus)).toBe(true);
+  });
+
+  it("does not widen another model's long cooldown into a profile-wide failure", async () => {
+    const now = Date.parse("2026-12-14T08:00:00.000Z");
+    const store = makeStore({
+      [anthropicId]: {
+        cooldownUntil: now + 3 * 86_400_000,
+        cooldownReason: "rate_limit",
+        cooldownModel: "claude-opus-5-5",
+      },
+    });
+    mockLockedUpdateForStore(store);
+    await atTime(now, () =>
+      markAuthProfileFailure({
+        store,
+        profileId: anthropicId,
+        reason: "unknown",
+        modelId: "claude-sonnet-5",
+      }),
+    );
+    expect(store.usageStats?.[anthropicId]?.cooldownUntil).toBeLessThan(now + 3_600_000);
+  });
+
   it("ignores blocked-until updates outside the valid Date range", async () => {
     const store = makeStore({});
     mockLockedUpdateForStore(store);

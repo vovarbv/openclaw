@@ -210,7 +210,13 @@ export function computeNextProfileUsageStats(params: {
       })
     : calculateAuthProfileCooldownMs(nextErrorCount);
   const window = disabledFailureReason ? "disabledUntil" : "cooldownUntil";
-  const existingUntil = params.existing[window];
+  // Another model's cooldown is that model's window; a profile-wide failure must not inherit it.
+  const inheritsCooldown =
+    window !== "cooldownUntil" ||
+    isModelScopedCooldownReason(params.reason) ||
+    !params.existing.cooldownModel ||
+    params.existing.cooldownModel === params.modelId;
+  const existingUntil = inheritsCooldown ? params.existing[window] : undefined;
   const recomputedUntil = resolveUsageWindowUntil(params.now, backoffMs);
   if (params.modelId && (params.reason === "timeout" || params.reason === "model_not_found")) {
     const windows = combineModelCooldowns(params.existing, params.now, {

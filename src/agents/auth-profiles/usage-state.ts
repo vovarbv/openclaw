@@ -81,9 +81,19 @@ export function sharedResetUntil(reset: ProviderRateLimitReset | undefined) {
   return reset?.model ? reset.sharedUntil : reset?.at;
 }
 
-export function releaseModelCooldown(stats: ProfileUsageStats | undefined, model?: string) {
-  if (!stats || !model) {
+export function releaseModelCooldown(
+  stats: ProfileUsageStats | undefined,
+  model?: string,
+  /** A profile-wide block keeps model cooldowns that outlast it. */
+  coveredUntil?: number,
+) {
+  if (!stats) {
     return clearedCooldown;
+  }
+  if (!model) {
+    return coveredUntil === undefined
+      ? clearedCooldown
+      : modelCooldownFields(readModelCooldowns(stats).filter((limit) => limit.at > coveredUntil));
   }
   return modelCooldownFields(readModelCooldowns(stats).filter((limit) => limit.model !== model));
 }

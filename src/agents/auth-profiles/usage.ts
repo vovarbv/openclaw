@@ -640,7 +640,11 @@ export async function markAuthProfileBlockedUntil(params: {
         blockedSource: source,
         blockedModel,
         blockedScope: blockedModel ? "model" : undefined,
-        ...releaseModelCooldown(previousStats, blockedModel),
+        ...releaseModelCooldown(
+          previousStats,
+          blockedModel,
+          blockedModel ? undefined : Math.max(activeBlockedUntil, blockedUntil),
+        ),
         lastFailureAt: now,
         lastRateLimitAt: now,
       };

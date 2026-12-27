@@ -15,11 +15,11 @@ Use this skill when you need the `browser` tool for anything beyond a single pag
    - `action="status"` for availability.
    - `action="profiles"` if login state or profile choice matters. Profiles describe the selected route; `nodeRoutes` advertises connected browser-node candidates, not verified browser access.
    - `action="tabs"` before opening a new tab if retries/timeouts may have left windows behind.
-2. Prefer stable tab handles:
+2. Keep the intended tab explicit:
    - Open important tabs with `label`, for example `label="meet"`.
-   - After `action="tabs"` or `action="open"`, store `suggestedTargetId` and pass it as `targetId` in later calls.
-   - `suggestedTargetId` is the label when one exists, otherwise the stable `tabId` handle like `t1`.
-   - Avoid relying on raw DevTools `targetId` except for immediate diagnostics; it can change under Chromium target replacement.
+   - Outside shared profiles, use `suggestedTargetId` from `tabs` or `open` as `targetId` (a label or stable `tabId` like `t1`).
+   - On a shared profile, use a verified raw `targetId` from fresh `tabs` on the intended route and profile; aliases can transfer to another tab. If that exact ID is absent, stop rather than falling back to focus, a prefix match, or the profile default.
+   - On host-managed headed Chromium, `open` with `background:true` avoids selecting the new tab; it does not replace tab identity checks.
 3. Read before you click:
    - For “read the page and answer X,” use `action="text"` with optional `selector` and `maxChars` for bounded visible prose (first selector match, otherwise article/main/body). On existing-session profiles, use `snapshot` instead. Efficient snapshots omit most prose.
    - For virtualized lists, scroll through each segment, capture only the relevant rows, then merge the results.
@@ -39,6 +39,17 @@ Use this skill when you need the `browser` tool for anything beyond a single pag
    - Debug network failures with `action="requests"`, optional URL/type `filter`, and `limit` (default 50 recent entries). `clear=true` clears the collected log after reading. Use a managed profile; existing-session profiles do not support this log.
    - Debug page errors with `action="errors"` and `limit` (default 50 recent entries). `clear=true` clears the collected log after reading. Existing-session profiles do not support this log.
    - Do not claim the browser is not logged in just because the current page shows a permission or onboarding dialog. Inspect the visible UI first.
+
+## Shared-profile recovery
+
+For actions on a shared profile, keep the same explicit route (`target` and `node`
+when selected), `profile`, and verified raw `targetId`; use it for reads as well
+as mutations. A human focus change or control release does not identify a tab
+or authorize an action. After disconnect, timeout, or a closed tab, get fresh
+`tabs` on that route/profile, confirm the exact raw ID and page/account, then
+snapshot again before acting. If identity is missing or ambiguous, stop and
+ask which tab to use; do not retry targetless. Inspect the result of an uncertain
+mutation before any retry, and check `tabs` before opening a replacement.
 
 ## Route-local access recovery
 
@@ -67,8 +78,9 @@ change permissions, or complete 2FA:
    using that same target/node/profile. Inspect the visible account and required
    role before acting. A running profile, doctor success, or debugging banner
    alone proves neither usable attachment nor login. Do not mutate to test access.
-6. Pin the successful `target`, `node` (when applicable), `profile`, and
-   `suggestedTargetId` on subsequent calls. Do not carry refs across routes.
+6. Pin the successful route and profile. On a shared profile, use the
+   verified raw `targetId`; otherwise use `suggestedTargetId`. Do not carry
+   refs across routes.
 
 If no authorized route works, report the routes actually checked and their
 specific failures (distinguish unknown discovery from no candidates), then ask
@@ -95,17 +107,18 @@ Lightpanda profiles; it is not Lightpanda native `judge()`.
 
 When `tools.codeMode` is enabled, the Browser tool has no normal turn — it is cataloged behind `exec`/`wait`. Call it from exec cells as an async global, using the callable name the exec quick index advertises for the Browser tool (normally `browser`; colliding names get suffixed, and a client tool can win an identical name). An exact `catalog.search("browser")` returns a handle already bound to the effective callable name, so resolve the handle in each cell and call it instead of hard-coding the literal global; an empty result means the Browser tool is not cataloged in this run.
 
-Keep the same labeled tab through the loop, and alternate reads with actions. Each `exec` cell starts a fresh VM — bindings from a completed cell are gone in the next, and only runs left `waiting` keep their state until `wait` resumes them — so carry comparison state across cells by returning it and re-embedding the returned values in the next cell:
+Keep the same verified tab through the loop, and alternate reads with actions. The examples below use a shared host profile: replace the route/profile with the intended values (and include `node` on a node route), and obtain the exact raw `targetId` from fresh `tabs`. Each `exec` cell starts a fresh VM — bindings from a completed cell are gone in the next, and only runs left `waiting` keep their state until `wait` resumes them — so carry comparison state across cells by returning it and re-embedding the returned values in the next cell:
 
 ```javascript
 // previous = the url/newElements returned by the last completed cell (a fresh
 // VM runs this cell, so prior bindings do not exist here).
 const previous = { url: "https://example.com/inbox", newElements: 0 };
+const tab = { target: "host", profile: "openclaw", targetId: "<verified raw targetId>" };
 const [browser] = await catalog.search("browser", { limit: 1 });
 const details = await browser({
   action: "snapshot",
   snapshotFormat: "ai",
-  targetId: "task",
+  ...tab,
   refs: "aria",
   interactive: true,
 });
@@ -127,12 +140,13 @@ return {
 - To read visible prose inside code mode, request `text` with a narrow selector. It does not require the evaluate capability:
 
 ```javascript
+const tab = { target: "host", profile: "openclaw", targetId: "<verified raw targetId>" };
 const [browser] = await catalog.search("browser", { limit: 1 });
 const read = await browser({
   action: "text",
   selector: "main",
   maxChars: 2000,
-  targetId: "task",
+  ...tab,
 });
 return { url: read?.url, text: read?.text };
 ```
@@ -162,17 +176,23 @@ If no suitable tab exists:
 { "action": "open", "url": "https://example.com", "label": "task" }
 ```
 
-Then target it by label:
+On a non-shared profile, target it by label:
 
 ```json
 { "action": "snapshot", "targetId": "task", "refs": "aria" }
 ```
 
-If a retry creates duplicates, close the extras by `tabId`:
+On a shared profile, first confirm its exact raw `targetId` in fresh `tabs`
+and use that ID instead of the label.
+
+If a retry creates duplicates, identify the extras before closing them.
+On a non-shared profile, close by `tabId`:
 
 ```json
 { "action": "close", "targetId": "t3" }
 ```
+
+On a shared profile, use each extra tab's verified raw `targetId` instead.
 
 Do not pass bare numbers like `"2"` as `targetId`. Numeric tab positions are only for the CLI `openclaw browser tab select 2` helper; browser tool calls need a `suggestedTargetId`, label, `tabId`, or raw target id.
 

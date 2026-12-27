@@ -23,7 +23,7 @@ const BROWSER_SNAPSHOT_REFS = ["role", "aria"] as const;
 
 const BROWSER_IMAGE_TYPES = ["png", "jpeg"] as const;
 
-const TAB_REFERENCE_DESCRIPTION = "Prefer suggestedTargetId/tabId/label; CDP ID works.";
+const TAB_REFERENCE_DESCRIPTION = "Shared: verify raw targetId; else tabId/label.";
 
 export type BrowserToolCapabilities = {
   actions: readonly (typeof BROWSER_TOOL_ACTIONS)[number][];
@@ -143,7 +143,7 @@ function buildBrowserToolSchema(capabilities: BrowserToolCapabilities) {
           dashboard: Type.Optional(
             Type.String({
               pattern: "^[a-z0-9][a-z0-9._-]{0,63}$",
-              description: "Dashboard widget name.",
+              description: "Widget name.",
             }),
           ),
         }
@@ -178,7 +178,7 @@ function buildBrowserToolSchema(capabilities: BrowserToolCapabilities) {
       : {}),
     ...(capabilities.actions.includes("screenshot")
       ? {
-          labels: Type.Optional(Type.Boolean({ description: "Label screenshot." })),
+          labels: Type.Optional(Type.Boolean({ description: "Label snapshot/screenshot." })),
           fullPage: Type.Optional(Type.Boolean()),
           element: Type.Optional(Type.String()),
           type: optionalStringEnum(BROWSER_IMAGE_TYPES),

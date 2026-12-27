@@ -255,7 +255,7 @@ export function createBrowserTool(
         );
       }
       const dashboardName = readStringParam(params, "dashboard");
-      if (params.background !== undefined && (action !== "open" || dashboardName || binding)) {
+      if (params.background === true && (action !== "open" || dashboardName || binding)) {
         throw new Error("background is supported only for an unbound browser open action");
       }
       let browserDashboard: BrowserDashboardResponse | undefined;

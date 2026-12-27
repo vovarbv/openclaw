@@ -54,7 +54,12 @@ describe("browser tool schema", () => {
         `${scope}.key.description`,
         expect.stringContaining("aliases Esc, Return, Del, Ctrl, Cmd"),
       );
+      expect(schema).toHaveProperty(
+        `${scope}.targetId.description`,
+        expect.stringContaining("verify raw targetId"),
+      );
     }
+    expect(schema).toHaveProperty("properties.labels.description", "Label snapshot/screenshot.");
   });
 
   it("hides Playwright-only actions for an existing-session binding", () => {

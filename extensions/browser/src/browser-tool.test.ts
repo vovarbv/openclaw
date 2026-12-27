@@ -109,11 +109,14 @@ function setResolvedBrowserProfiles(
   });
 }
 
-it("rejects background on non-open actions instead of silently ignoring it", async () => {
+it("rejects background:true on non-open actions but ignores background:false", async () => {
   await expect(execute({ action: "snapshot", background: true })).rejects.toThrow(
     "background is supported only for an unbound browser open action",
   );
   expect(client.browserSnapshot).not.toHaveBeenCalled();
+
+  await execute({ action: "snapshot", background: false });
+  expect(client.browserSnapshot).toHaveBeenCalledOnce();
 });
 
 it("rejects background opens on node routes before dispatch", async () => {
@@ -124,14 +127,17 @@ it("rejects background opens on node routes before dispatch", async () => {
   expect(gateway.callGatewayTool).not.toHaveBeenCalled();
 });
 
-it("passes background opt-in through the agent browser open action", async () => {
-  client.browserOpenTab.mockResolvedValueOnce({ targetId: "BG", url: "about:blank" });
+it("passes only background:true through the agent browser open action", async () => {
+  client.browserOpenTab.mockResolvedValue({ targetId: "BG", url: "about:blank" });
   await execute({ action: "open", url: "about:blank", background: true });
-  expect(client.browserOpenTab).toHaveBeenCalledWith(
+  await execute({ action: "open", url: "about:blank", background: false });
+  expect(client.browserOpenTab).toHaveBeenNthCalledWith(
+    1,
     undefined,
     "about:blank",
     expect.objectContaining({ background: true, muted: true }),
   );
+  expect(client.browserOpenTab.mock.calls[1]?.[2]).not.toHaveProperty("background");
 });
 
 it.each(["open", "close", "snapshot"] as const)(
@@ -1138,7 +1144,7 @@ it.each([
       ),
     );
     await execute(
-      { action: "open", target: "node", url: "https://example.com" },
+      { action: "open", target: "node", url: "https://example.com", background: false },
       { agentSessionKey: "agent:main:main" },
       controller.signal,
     );
@@ -2406,6 +2412,10 @@ it.each<{
     expect(tool.description).toContain("omit timeoutMs on act:type");
     expect(tool.description).toContain("act:evaluate supports timeoutMs");
     expect(tool.description).toContain("existing-session profiles");
+    expect(tool.description).toContain("background:true to avoid selecting the new tab");
+    expect(tool.description).toContain(
+      "verified raw targetId for subsequent actions on shared profiles",
+    );
     expect(tool.description).toContain("browser-automation skill");
     expect(tool.description).toContain(
       "Only create a Browser dashboard when the user asks for a dashboard",

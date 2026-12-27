@@ -508,6 +508,7 @@ export async function createPageViaPlaywright(
     assertCurrent?: () => void;
     isolatedContext?: true;
     headless?: true;
+    background?: true;
     muted?: boolean;
     timeoutMs?: number;
   } & BrowserNavigationPolicyOptions,
@@ -548,9 +549,20 @@ export async function createPageViaPlaywright(
     );
   }
   assertCurrent();
-  const context = opts.isolatedContext
-    ? await browser.newContext({ acceptDownloads: false })
-    : (browser.contexts()[0] ?? (await browser.newContext()));
+  if (
+    opts.background &&
+    (adapter.descriptor.id !== "chromium" || headless || opts.headless || opts.isolatedContext)
+  ) {
+    throw new Error("Background tab creation requires a headed Chromium browser");
+  }
+  const context = opts.background
+    ? browser.contexts()[0]
+    : opts.isolatedContext
+      ? await browser.newContext({ acceptDownloads: false })
+      : (browser.contexts()[0] ?? (await browser.newContext()));
+  if (!context) {
+    throw new Error("Background tab creation requires an existing browser context");
+  }
   let page: Page | undefined;
   const close = async () => {
     if (opts.isolatedContext) {
@@ -573,7 +585,7 @@ export async function createPageViaPlaywright(
       await guardHeadlessContexts([context]);
       assertCurrent();
     }
-    page = await context.newPage();
+    page = await context.newPage(opts.background ? { background: true } : undefined);
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     assertCurrent();
     ensurePageState(page);

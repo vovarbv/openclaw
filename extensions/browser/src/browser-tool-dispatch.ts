@@ -529,11 +529,15 @@ export async function executeBrowserTabAction(context: {
     case "tabs":
       return await executeTabsAction();
     case "open": {
+      if (params.background === true && nodeRoute) {
+        throw new Error("Background tab creation is unavailable on node browser routes");
+      }
       const targetUrl = readTargetUrlParam(params);
       const label = normalizeOptionalString(params.label);
       const opened = await browserOpenTab(target, targetUrl, {
         ...clientOptions,
         muted: true,
+        ...(params.background === true ? { background: true } : {}),
         timeoutMs: requestedTimeoutMs,
         requestTimeoutMs: requestedTimeoutMs === undefined ? toolTimeoutMs : undefined,
         label,

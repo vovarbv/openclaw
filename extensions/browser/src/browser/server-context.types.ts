@@ -83,6 +83,7 @@ export type ProfileContext = {
       timeoutMs?: number;
       requireDurableOwnership?: boolean;
       muted?: boolean;
+      background?: true;
     },
   ) => Promise<BrowserOpenResult>;
   labelTab: (targetId: string, label: string) => Promise<BrowserTab>;

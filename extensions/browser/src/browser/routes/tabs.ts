@@ -12,6 +12,7 @@ import { isLocalManagedProfile } from "../config.js";
 import {
   BrowserProfileUnavailableError,
   BrowserTabNotFoundError,
+  BrowserValidationError,
   toBrowserErrorResponse,
 } from "../errors.js";
 import {
@@ -263,6 +264,9 @@ export function registerBrowserTabRoutes(app: BrowserRouteRegistrar, ctx: Browse
     const body = asNullableRecord(req.body);
     const url = toStringOrEmpty(body?.url);
     const label = readOptionalTabLabel(req.body);
+    if (body?.background !== undefined && typeof body.background !== "boolean") {
+      return jsonError(res, 400, "background must be a boolean");
+    }
     if (!url) {
       return jsonError(res, 400, "url is required");
     }
@@ -283,6 +287,11 @@ export function registerBrowserTabRoutes(app: BrowserRouteRegistrar, ctx: Browse
       ctx,
       mapTabError: true,
       run: async (profileCtx, signal) => {
+        if (body?.background === true && !isLocalManagedProfile(profileCtx.profile)) {
+          throw new BrowserValidationError(
+            "Background tab creation requires a managed Chromium profile",
+          );
+        }
         await profileCtx.ensureBrowserAvailable({ signal });
         const operatorPages = operatorPagesOption(req);
         await assertBrowserNavigationAllowed({
@@ -293,6 +302,7 @@ export function registerBrowserTabRoutes(app: BrowserRouteRegistrar, ctx: Browse
         await req.assertCurrent?.(profileCtx.profile);
         const opened = await profileCtx.openTab(url, {
           label,
+          ...(body?.background === true ? { background: true } : {}),
           ...(isLocalManagedProfile(profileCtx.profile) &&
             (body?.muted === true || toBoolean(req.query.operatorInput) === true) &&
             !isOperatorOnlyBrowserPageUrl(url) && { muted: body?.muted === true }),

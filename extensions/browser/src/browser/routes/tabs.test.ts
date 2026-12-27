@@ -131,6 +131,28 @@ it("does not open a dashboard tab after its owner disappears during browser star
   expect(profileCtx.openTab).not.toHaveBeenCalled();
 });
 
+it("passes background creation only when explicitly requested", async () => {
+  const profileCtx = makeProfile({ profile: makeBrowserProfile() });
+  await open({ body: { url: "about:blank", background: true }, profileCtx });
+  expect(profileCtx.openTab).toHaveBeenCalledWith(
+    "about:blank",
+    expect.objectContaining({ background: true }),
+  );
+});
+
+it.each([{ driver: "existing-session" as const }, { attachOnly: true }])(
+  "rejects background creation before attaching a %j profile",
+  async (override) => {
+    const profileCtx = makeProfile({ profile: makeBrowserProfile(override) });
+    const response = await open({ body: { url: "about:blank", background: true }, profileCtx });
+    expectResponse(response, 400, {
+      error: "Background tab creation requires a managed Chromium profile",
+    });
+    expect(profileCtx.ensureBrowserAvailable).not.toHaveBeenCalled();
+    expect(profileCtx.openTab).not.toHaveBeenCalled();
+  },
+);
+
 it("returns the profile that actually handled tab open", async () => {
   const tab = {
     ...publicTab({ targetId: "HOT-TAB", title: "Hot" }),
@@ -199,6 +221,7 @@ describe("browser tab routes", () => {
   it.each([
     [{}, "url is required"],
     [{ url: "https://example.com", timeoutMs: -5 }, "timeoutMs must be a positive integer."],
+    [{ url: "https://example.com", background: "yes" }, "background must be a boolean"],
   ] as const)(
     "rejects invalid tab-open input before resolving a profile: %j",
     async (body, error) => {

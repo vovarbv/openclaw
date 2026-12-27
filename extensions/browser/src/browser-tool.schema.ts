@@ -23,7 +23,7 @@ const BROWSER_SNAPSHOT_REFS = ["role", "aria"] as const;
 
 const BROWSER_IMAGE_TYPES = ["png", "jpeg"] as const;
 
-const TAB_REFERENCE_DESCRIPTION = "Prefer suggestedTargetId/tabId/label; raw CDP targetId.";
+const TAB_REFERENCE_DESCRIPTION = "Prefer suggestedTargetId/tabId/label; CDP ID works.";
 
 export type BrowserToolCapabilities = {
   actions: readonly (typeof BROWSER_TOOL_ACTIONS)[number][];
@@ -143,7 +143,7 @@ function buildBrowserToolSchema(capabilities: BrowserToolCapabilities) {
           dashboard: Type.Optional(
             Type.String({
               pattern: "^[a-z0-9][a-z0-9._-]{0,63}$",
-              description: "browser:dashboard widget name.",
+              description: "Dashboard widget name.",
             }),
           ),
         }
@@ -160,6 +160,7 @@ function buildBrowserToolSchema(capabilities: BrowserToolCapabilities) {
     domains: Type.Optional(Type.Array(Type.String())),
     targetUrl: Type.Optional(Type.String()),
     label: Type.Optional(Type.String()),
+    background: Type.Optional(Type.Boolean()),
     limit: optionalPositiveIntegerSchema(),
     maxChars: optionalNonNegativeIntegerSchema(),
     mode: optionalStringEnum(BROWSER_SNAPSHOT_MODES),
@@ -177,7 +178,7 @@ function buildBrowserToolSchema(capabilities: BrowserToolCapabilities) {
       : {}),
     ...(capabilities.actions.includes("screenshot")
       ? {
-          labels: Type.Optional(Type.Boolean({ description: "Label snapshot/screenshot." })),
+          labels: Type.Optional(Type.Boolean({ description: "Label screenshot." })),
           fullPage: Type.Optional(Type.Boolean()),
           element: Type.Optional(Type.String()),
           type: optionalStringEnum(BROWSER_IMAGE_TYPES),

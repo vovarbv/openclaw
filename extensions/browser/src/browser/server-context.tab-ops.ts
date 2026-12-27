@@ -345,7 +345,7 @@ export function createProfileTabOps({ profile, state, runtime }: TabOpsDeps): Pr
 
   const adoptValidatedTab = (
     tab: BrowserTab,
-    options?: BrowserOperationOptions & { label?: string },
+    options?: BrowserOperationOptions & { label?: string; background?: true },
   ): BrowserTab => {
     options?.signal?.throwIfAborted();
     const operatorOnly = isOperatorOnlyBrowserPageUrl(tab.url);
@@ -355,7 +355,9 @@ export function createProfileTabOps({ profile, state, runtime }: TabOpsDeps): Pr
     if (!operatorOnly) {
       runtime.lastTargetId = tab.targetId;
     }
-    void enforceManagedTabLimit(tab.targetId, options).catch(() => {});
+    if (!options?.background) {
+      void enforceManagedTabLimit(tab.targetId, options).catch(() => {});
+    }
     return adopted;
   };
 
@@ -399,6 +401,14 @@ export function createProfileTabOps({ profile, state, runtime }: TabOpsDeps): Pr
     const adoptOwnedTab = async (tab: BrowserTab) =>
       adoptValidatedTab(await withTabOwnership(tab, opts), { ...opts, label: normalizedLabel });
 
+    if (
+      opts?.background &&
+      (capabilities.mode !== "local-managed" ||
+        profile.attachOnly ||
+        resolveBrowserEngine(profile.engine).descriptor.id !== "chromium")
+    ) {
+      throw new Error("Background tab creation requires a managed Chromium profile");
+    }
     if (capabilities.usesChromeMcp) {
       await assertChromeMcpNavigationAllowed({ url, ...ssrfPolicyOpts });
       assertChromeMcpCdpTransportAllowed(profile, cdpPolicy);
@@ -422,8 +432,20 @@ export function createProfileTabOps({ profile, state, runtime }: TabOpsDeps): Pr
         chromium &&
         (runtime.running?.headless ?? (await runtime.externalBrowserMode?.headless)) === true;
       opts?.signal?.throwIfAborted();
+      if (opts?.background && headless) {
+        throw new Error("Background tab creation requires a headed Chromium browser");
+      }
+      if (opts?.background) {
+        const existingPages = (await readTabs(opts)).tabs.filter(
+          (tab) => (tab.type ?? "page") === "page",
+        );
+        if (existingPages.length >= MANAGED_BROWSER_PAGE_TAB_LIMIT) {
+          throw new Error("Background tab creation requires an available managed tab slot");
+        }
+      }
       const trackAudio = chromium && opts?.muted !== undefined;
       if (
+        opts?.background ||
         trackAudio ||
         capabilities.usesPersistentPlaywright ||
         headless ||
@@ -437,6 +459,7 @@ export function createProfileTabOps({ profile, state, runtime }: TabOpsDeps): Pr
             url,
             cdpPolicy,
             ...(trackAudio && { muted: opts.muted }),
+            ...(opts?.background ? { background: true } : {}),
             ...(headless ? { headless: true } : {}),
             ...(opts?.signal ? { signal: opts.signal } : {}),
             ...(opts?.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
@@ -444,12 +467,23 @@ export function createProfileTabOps({ profile, state, runtime }: TabOpsDeps): Pr
           });
           closeCreatedPage = page.close;
           createdTargetId = page.targetId;
+          if (opts?.background) {
+            const currentPages = (await readTabs(opts)).tabs.filter(
+              (tab) => (tab.type ?? "page") === "page",
+            );
+            if (currentPages.length > MANAGED_BROWSER_PAGE_TAB_LIMIT) {
+              throw new Error("Background tab creation exceeded the managed tab limit");
+            }
+          }
           return await adoptOwnedTab({
             targetId: page.targetId,
             title: page.title,
             url: page.url,
             type: page.type,
           });
+        }
+        if (opts?.background) {
+          throw new Error("Background tab creation requires Playwright");
         }
         if (ssrfPolicyOpts.assertNavigationCurrent) {
           ssrfPolicyOpts = withBrowserNavigationPolicy(state().resolved.ssrfPolicy, {

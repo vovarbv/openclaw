@@ -229,6 +229,19 @@ describe("browser client", () => {
     expect(defaultScreenshotBody).toMatchObject({ targetId: "t-default", timeoutMs: 20_000 });
   });
 
+  it("sends background open only for explicit opt-in", async () => {
+    const calls = captureFetch({ targetId: "BG" });
+    await browserOpenTab(baseUrl, "about:blank", { background: true, muted: true });
+    await browserOpenTab(baseUrl, "about:blank", { muted: true });
+    const bodies = calls.map(
+      ({ init }) =>
+        JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<string, unknown>,
+    );
+    expect(bodies[0]).toMatchObject({ url: "about:blank", background: true, muted: true });
+    expect(bodies[1]).toMatchObject({ url: "about:blank", muted: true });
+    expect(bodies[1]).not.toHaveProperty("background");
+  });
+
   it("marks internally selected close targets as exact", async () => {
     const calls = captureFetch({ ok: true });
 

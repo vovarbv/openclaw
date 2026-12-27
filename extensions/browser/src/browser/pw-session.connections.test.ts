@@ -648,6 +648,28 @@ describe("Playwright created-page ownership", () => {
     };
   }
 
+  it("creates an opted-in background Chromium page and prepares mute", async () => {
+    const exposeBinding = vi.fn(async () => {});
+    Object.assign(f.pageMock, {
+      exposeBinding,
+      addInitScript: vi.fn(async () => {}),
+      frames: vi.fn(() => []),
+    });
+
+    const opened = await create({ background: true, muted: true });
+    expect(opened.targetId).toBe("TARGET_1");
+    expect(f.contextMock.newPage).toHaveBeenCalledExactlyOnceWith({ background: true });
+    expect(exposeBinding).toHaveBeenCalled();
+  });
+
+  it("fails closed when Playwright background creation is unavailable", async () => {
+    f.contextMock.newPage.mockRejectedValueOnce(new Error("background creation unavailable"));
+
+    await expect(create({ background: true })).rejects.toThrow("background creation unavailable");
+    expect(f.contextMock.newPage).toHaveBeenCalledExactlyOnceWith({ background: true });
+    expect(f.contextMock.pages()).toEqual([]);
+  });
+
   it("closes the captured Lightpanda connection when its created page is released", async () => {
     const created = await create(lightpanda);
     expect(created.targetId).toMatch(/^connection:[^:]+:TARGET_1$/);

@@ -462,6 +462,87 @@ describe("browser tab selection and ownership", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/json/close/"))).toBe(false);
   });
 
+  it("uses the managed Playwright background path with mute and never falls back to CDP HTTP", async () => {
+    const { pwAi } = await import("./pw-ai.js");
+    const createdPage = {
+      targetId: "BG",
+      title: "",
+      url: "about:blank",
+      type: "page",
+      close: vi.fn(async () => {}),
+      isCurrent: () => true,
+    };
+    const create = vi.spyOn(pwAi, "createPageViaPlaywright").mockResolvedValue(createdPage);
+    vi.spyOn(cdpHelpers, "resolveCdpTabOwnership").mockResolvedValue({
+      status: "durable",
+      nativeTargetId: "BG",
+      profileFingerprint: "profile",
+      browserInstanceFingerprint: "browser",
+    });
+    const directCreate = vi.spyOn(cdp, "createTargetViaCdp");
+    let listed = 0;
+    const { openclaw, runtime, fetchMock } = setup(async (url) => {
+      if (url.includes("/json/list")) {
+        return Response.json(listed++ === 0 ? [] : [page("BG")]);
+      }
+      throw new Error("unexpected CDP HTTP fallback");
+    });
+    runtime.running = mockLaunchedChrome(vi.fn(), 1234);
+
+    await expect(
+      openclaw.openTab("about:blank", { background: true, muted: true }),
+    ).resolves.toMatchObject({
+      targetId: "BG",
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "about:blank", background: true, muted: true }),
+    );
+    expect(directCreate).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes("/json/list"))).toBe(true);
+
+    create.mockRejectedValueOnce(new Error("background creation unavailable"));
+    await expect(
+      openclaw.openTab("about:blank", { background: true, muted: true }),
+    ).rejects.toThrow("background creation unavailable");
+    expect(directCreate).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes("/json/list"))).toBe(true);
+  });
+
+  it("rejects a background open at the managed tab limit without evicting a tab", async () => {
+    const { pwAi } = await import("./pw-ai.js");
+    const create = vi.spyOn(pwAi, "createPageViaPlaywright");
+    const { openclaw, runtime, fetchMock } = setup(async (url) => {
+      if (url.includes("/json/list")) {
+        return Response.json(Array.from({ length: 8 }, (_, index) => page(`EXISTING${index}`)));
+      }
+      throw new Error("unexpected browser mutation");
+    });
+    runtime.running = mockLaunchedChrome(vi.fn(), 1234);
+
+    await expect(openclaw.openTab("about:blank", { background: true })).rejects.toThrow(
+      "Background tab creation requires an available managed tab slot",
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes("/json/list"))).toBe(true);
+  });
+
+  it("rejects background creation outside a local managed Chromium profile", async () => {
+    const state = makeState("remote");
+    const remote = createTestBrowserRouteContext({ getState: () => state }).forProfile("remote");
+    await expect(remote.openTab("about:blank", { background: true })).rejects.toThrow(
+      "Background tab creation requires a managed Chromium profile",
+    );
+
+    const attachedState = makeState("openclaw");
+    attachedState.resolved.profiles.openclaw!.attachOnly = true;
+    const attached = createTestBrowserRouteContext({ getState: () => attachedState }).forProfile(
+      "openclaw",
+    );
+    await expect(attached.openTab("about:blank", { background: true })).rejects.toThrow(
+      "Background tab creation requires a managed Chromium profile",
+    );
+  });
+
   it("blocks file URLs before HTTP tab creation", async () => {
     const { openclaw, fetchMock } = listOnly(() => []);
     await expect(openclaw.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(

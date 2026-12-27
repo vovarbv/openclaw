@@ -109,6 +109,31 @@ function setResolvedBrowserProfiles(
   });
 }
 
+it("rejects background on non-open actions instead of silently ignoring it", async () => {
+  await expect(execute({ action: "snapshot", background: true })).rejects.toThrow(
+    "background is supported only for an unbound browser open action",
+  );
+  expect(client.browserSnapshot).not.toHaveBeenCalled();
+});
+
+it("rejects background opens on node routes before dispatch", async () => {
+  mockSingleBrowserProxyNode();
+  await expect(
+    execute({ action: "open", target: "node", url: "about:blank", background: true }),
+  ).rejects.toThrow("Background tab creation is unavailable on node browser routes");
+  expect(gateway.callGatewayTool).not.toHaveBeenCalled();
+});
+
+it("passes background opt-in through the agent browser open action", async () => {
+  client.browserOpenTab.mockResolvedValueOnce({ targetId: "BG", url: "about:blank" });
+  await execute({ action: "open", url: "about:blank", background: true });
+  expect(client.browserOpenTab).toHaveBeenCalledWith(
+    undefined,
+    "about:blank",
+    expect.objectContaining({ background: true, muted: true }),
+  );
+});
+
 it.each(["open", "close", "snapshot"] as const)(
   "routes %s through the Gateway owner with the caller's cancellation",
   async (action) => {
